@@ -144,11 +144,6 @@ from revenue_os.services.lead_prospecting_service import (
 )
 from revenue_os.services.orchestration_runtime import backend_status
 
-# Marketing integration (optional — only loads when needed)
-def _social_publisher():
-    from revenue_os.integrations.social_publisher import SocialPublisher
-    return SocialPublisher()
-
 # Initialize FastAPI app with security headers
 app = FastAPI(
     title="WorkCrew CMS OS API",
@@ -939,19 +934,6 @@ def page_orchestration_run(
     )
 
 
-class MarketingRequest(BaseModel):
-    brand:               str = "workcrew"
-    topic:               str = ""
-    keyword:             str = ""
-    geo:                 str = ""
-    funnel:              str = "consideration"
-    output_root:         str | None = None
-    status_path:         str = ""
-    instagram_image_url: str = ""
-    confirmed:           bool = False
-    channel:             str = "all"
-
-
 class OrchestrationRequest(BaseModel):
     backend: str = "hermes"
     brand: str = "workcrew"
@@ -1283,65 +1265,8 @@ def orchestration_run_proxy(
     }
 
 
-@app.post("/marketing/generate")
-def marketing_generate(
-    req: MarketingRequest,
-    _: str | None = Depends(require_human_or_api_key),
-) -> dict:
-    """Generate multi-channel marketing content via CrewAI agents."""
-    if not req.topic or not req.keyword:
-        raise HTTPException(status_code=400, detail="topic and keyword are required")
-    r = _run([
-        sys.executable, "-m", "src.marketing_crew",
-        "--brand",   req.brand,
-        "--topic",   req.topic,
-        "--keyword", req.keyword,
-        "--geo",     req.geo,
-        "--funnel",  req.funnel,
-    ] + (["--output", req.output_root] if req.output_root else []))
-    return {
-        "ok":     r.returncode == 0,
-        "stdout": _tail(r.stdout or ""),
-        "stderr": _tail(r.stderr or ""),
-    }
-
-
-@app.post("/marketing/dry-run")
-def marketing_dry_run(
-    req: MarketingRequest,
-    _: str | None = Depends(require_human_or_api_key),
-) -> dict:
-    """Preview what publish_all would post without hitting any APIs."""
-    if not req.status_path:
-        raise HTTPException(status_code=400, detail="status_path is required")
-    try:
-        pub = _social_publisher()
-        return pub.dry_run(req.status_path)
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-
-
-@app.post("/marketing/publish")
-def marketing_publish(
-    req: MarketingRequest,
-    _: str | None = Depends(require_human_or_api_key),
-) -> dict:
-    """Publish to all configured social channels. Requires confirmed=True."""
-    if not req.status_path:
-        raise HTTPException(status_code=400, detail="status_path is required")
-    if not req.confirmed:
-        raise HTTPException(status_code=400, detail="confirmed must be true to publish")
-    try:
-        pub = _social_publisher()
-        return pub.publish_all(
-            req.status_path,
-            instagram_image_url=req.instagram_image_url,
-            confirmed=True,
-        )
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-
-
+# Marketing generate / dry-run / publish are registered exclusively on
+# runner_api_routers.marketing (canonical). App-level duplicates removed (Gate 04).
 
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 # revenue_os.config.Settings() is instantiated once, at first import, and
 # raises if SECRET_KEY is unset. conftest.py is always imported before any
@@ -38,16 +38,39 @@ def _revenue_os_schema():
     """Create every revenue_os table once per test session, against a fresh
     SQLite file distinct from the dev database (demo.db). Tests share this
     DB within a session — write assertions against IDs you created, not
-    fixed row counts, the same discipline used everywhere else in this repo."""
+    fixed row counts, the same discipline used everywhere else in this repo.
+
+    The suite SQLite file is an explicitly permitted, path-scoped stand-in for
+    app DB mechanics (including publication-ledger admission during TestClient
+    lifespan). Only the absolute suite DB URL matches. Filename-only resemblance
+    and private temporary SQLite binds keep the real dialect so dialect-mismatch
+    proofs exercise production ``resolve_bind_dialect``.
+    """
     if _TEST_DB_PATH.exists():
         _TEST_DB_PATH.unlink()
 
     import revenue_os.models  # noqa: F401 — registers every model on Base.metadata
     from revenue_os.database import engine
     from revenue_os.models.base import Base
+    from src.tools import publication_ledger_guard as ledger_guard
 
     Base.metadata.create_all(bind=engine)
-    yield
+    real_resolve = ledger_guard.resolve_bind_dialect
+    suite_url = f"sqlite:///{_TEST_DB_PATH.resolve()}"
+
+    def _suite_standin(bind):
+        name = real_resolve(bind)
+        try:
+            rendered = bind.url.render_as_string(hide_password=True)
+        except Exception:
+            rendered = str(getattr(bind, "url", "") or "")
+        # Exact suite path only — never filename-only or temporary-path matches.
+        if name == "sqlite" and rendered == suite_url:
+            return "postgresql"
+        return name
+
+    with patch.object(ledger_guard, "resolve_bind_dialect", _suite_standin):
+        yield
     engine.dispose()
 
 

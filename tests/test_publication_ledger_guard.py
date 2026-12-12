@@ -11,7 +11,9 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 
 from revenue_os.models.publication_attempt import PublicationAttempt
 from revenue_os.models.publication_ledger_compatibility import (
@@ -74,6 +76,7 @@ def test_access_matrix_fails_closed() -> None:
             reader_generation=LEDGER_GENERATION,
             stored_generation=LEDGER_GENERATION,
             stored_authority=LEDGER_AUTHORITY,
+            actual_dialect="postgresql",
         )
         is LedgerState.COMPATIBLE
     )
@@ -320,7 +323,39 @@ def _assert_admission_start(tmp_path: Path, *, guard_status: int, server_runs: b
         assert completed.returncode != 0
 
 
+def test_health_ledger_denies_real_sqlite_bind(
+    cms_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A private SQLite bind (not the suite stand-in) must not report ALLOW."""
+    path = tmp_path / "health_ledger_real.db"
+    engine = create_engine(f"sqlite:///{path}")
+    factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    monkeypatch.setattr(
+        "src.tools.publication_ledger_guard._default_session_factory",
+        lambda: factory,
+    )
+    # Ensure dialect evidence is real SQLite for this private bind.
+    monkeypatch.setattr(
+        "src.tools.publication_ledger_guard.resolve_bind_dialect",
+        lambda bind: str(getattr(getattr(bind, "dialect", None), "name", "") or "")
+        or None,
+    )
+    response = cms_client.get("/health/ledger")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["publication_access"] == "DENY"
+    assert body["ledger_state"] in {
+        LedgerState.INCOMPATIBLE.value,
+        LedgerState.UNKNOWN.value,
+    }
+    assert body["sqlite_authority"] is False
+    assert body.get("authority") in {"", None}
+    assert "postgresql://" not in response.text
+    assert "postgres://" not in response.text
+
+
 def test_health_ledger_reports_the_catalog(cms_client: TestClient) -> None:
+    """Suite stand-in may report catalog fields when admission is ALLOW."""
     response = cms_client.get("/health/ledger")
     assert response.status_code == 200
     body = response.json()
