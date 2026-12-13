@@ -24,6 +24,36 @@ os.environ.setdefault("DATABASE_URL", f"sqlite:///{_TEST_DB_PATH}")
 import pytest
 from fastapi.testclient import TestClient
 
+from revenue_os.services.tenant_resolution import ORGANIZATION_COOKIE
+
+
+def set_test_organization_cookie(client: TestClient, organization_id: str) -> None:
+    """Replace the organization cookie without leaving duplicate jar entries.
+
+    Identity login may Set-Cookie ``founder_os_organization`` for a single
+    membership. A subsequent ``client.cookies.set(...)`` can accumulate a
+    second jar entry under a different cookie domain. Newer Starlette/httpx
+    TestClient stacks may then send the login cookie and ignore the intended
+    spoof/selection value, masking tenant-denial assertions (HTTP 200 instead
+    of 403). Clear all same-name jar entries, then set one cookie using the
+    identity cookie's domain when available.
+    """
+    cookies = client.cookies
+    jar = getattr(cookies, "jar", None)
+    domain = "testserver.local"
+    path = "/"
+    if jar is not None:
+        for cookie in list(jar):
+            if cookie.name == "founder_os_identity" and cookie.domain:
+                domain = cookie.domain
+                path = cookie.path or "/"
+        for cookie in list(jar):
+            if cookie.name == ORGANIZATION_COOKIE:
+                jar.clear(cookie.domain, cookie.path, cookie.name)
+    elif ORGANIZATION_COOKIE in cookies:
+        del cookies[ORGANIZATION_COOKIE]
+    cookies.set(ORGANIZATION_COOKIE, organization_id, domain=domain, path=path)
+
 
 def pytest_configure(config):
     config.addinivalue_line(

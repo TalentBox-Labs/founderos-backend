@@ -38,6 +38,7 @@ from revenue_os.services import revenue_workers
 from revenue_os.services.approvals import _human_decider, decide
 from revenue_os.services.mutation_authority import HumanAuthorityError
 from revenue_os.services.tenant_resolution import ORGANIZATION_COOKIE
+from tests.conftest import set_test_organization_cookie
 from runner_api import app
 
 M1_5_PARENT_HEAD = "d36d7a2"
@@ -147,7 +148,7 @@ def _seed(db_factory: sessionmaker) -> dict[str, str]:
 def _login(client: TestClient, org_id: str) -> None:
     r = client.post("/api/v1/identity/login", json={"email": "owner-a@example.com", "password": "pass-o"})
     assert r.status_code == 200
-    client.cookies.set(ORGANIZATION_COOKIE, org_id)
+    set_test_organization_cookie(client, org_id)
 
 
 def _qual_patch():
@@ -234,7 +235,7 @@ def test_m1_5_cross_tenant_approval_blocked(client: TestClient, tenant_db: sessi
     ids = _seed(tenant_db)
     _login(client, ids["org_a"])
     body = _run_m1(client)
-    client.cookies.set(ORGANIZATION_COOKIE, ids["org_b"])
+    set_test_organization_cookie(client, ids["org_b"])
     with patch("revenue_os.integrations.n8n.trigger_workflow") as mock_n8n:
         r = client.post(f"/api/v1/approvals/{body['approval_id']}/approve", json={})
         assert r.status_code in {403, 404}
