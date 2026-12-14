@@ -9,53 +9,59 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+from src.ui.lifecycle_status import studio_dual_status
+
 SAMPLE_ITEMS = [
-    {
-        "content_id": "W99",
-        "title": "Studio UI Week",
-        "status": "QA Passed",
-        "qa_status": "PASS",
-        "current_step": "Publish Review",
-        "next_step": "None",
-        "draft_path": "input/W99/04_Draft.md",
-        "qa_output_path": "",
-        "final_output_path": "input/W99/05_Final.md",
-        "artifact_folder": "",
-        "artifacts": {
-            "brief": False,
-            "seo": True,
-            "research": True,
-            "draft": True,
-            "final": True,
-            "design": False,
-            "social": False,
-            "email": False,
-            "checklist": False,
-        },
-    },
-    {
-        "content_id": "W98",
-        "title": "Earlier Week",
-        "status": "draft",
-        "qa_status": "",
-        "current_step": "Generation",
-        "next_step": "QA",
-        "draft_path": "input/W98/04_Draft.md",
-        "qa_output_path": "",
-        "final_output_path": "",
-        "artifact_folder": "",
-        "artifacts": {
-            "brief": False,
-            "seo": False,
-            "research": False,
-            "draft": True,
-            "final": False,
-            "design": False,
-            "social": False,
-            "email": False,
-            "checklist": False,
-        },
-    },
+    studio_dual_status(
+        {
+            "content_id": "W99",
+            "title": "Studio UI Week",
+            "status": "QA Passed",
+            "qa_status": "PASS",
+            "current_step": "Publish Review",
+            "next_step": "None",
+            "draft_path": "input/W99/04_Draft.md",
+            "qa_output_path": "",
+            "final_output_path": "input/W99/05_Final.md",
+            "artifact_folder": "",
+            "artifacts": {
+                "brief": False,
+                "seo": True,
+                "research": True,
+                "draft": True,
+                "final": True,
+                "design": False,
+                "social": False,
+                "email": False,
+                "checklist": False,
+            },
+        }
+    ),
+    studio_dual_status(
+        {
+            "content_id": "W98",
+            "title": "Earlier Week",
+            "status": "draft",
+            "qa_status": "",
+            "current_step": "Generation",
+            "next_step": "QA",
+            "draft_path": "input/W98/04_Draft.md",
+            "qa_output_path": "",
+            "final_output_path": "",
+            "artifact_folder": "",
+            "artifacts": {
+                "brief": False,
+                "seo": False,
+                "research": False,
+                "draft": True,
+                "final": False,
+                "design": False,
+                "social": False,
+                "email": False,
+                "checklist": False,
+            },
+        }
+    ),
 ]
 
 
@@ -117,6 +123,21 @@ class TestContentStudioListUI:
         assert 'data-testid="cs-filter-week"' in r.text
         assert "QA Passed" in r.text  # status option from API data
         assert 'value="W99"' in r.text
+
+    def test_dual_status_presentation(
+        self, cms_client: TestClient, studio_ui_data: list[dict[str, Any]]
+    ) -> None:
+        r = cms_client.get("/content-studio")
+        assert r.status_code == 200
+        assert 'data-testid="cs-editorial-status"' in r.text
+        assert 'data-testid="cs-publication-status"' in r.text
+        assert "Not Published" in r.text
+        detail = cms_client.get("/content-studio/W99")
+        assert detail.status_code == 200
+        assert 'data-testid="cs-detail-editorial-status"' in detail.text
+        assert 'data-testid="cs-detail-publication-status"' in detail.text
+        assert 'data-testid="cs-detail-authorizes-publish"' in detail.text
+        assert "false" in detail.text
 
     def test_empty_state(
         self, cms_client: TestClient, monkeypatch: pytest.MonkeyPatch

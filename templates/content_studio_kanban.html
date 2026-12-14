@@ -104,6 +104,7 @@
         <div class="kb-card-id">{{ item.content_id }}</div>
         <div class="kb-card-title">{{ item.title or "—" }}</div>
         <div class="kb-card-meta">{{ item.current_step or "—" }} · QA {{ item.qa_status or "—" }}</div>
+        <div class="kb-card-meta" data-testid="kb-card-publication">Publication: {{ item.publication_status or "Not Published" }}</div>
       </a>
       {% endfor %}
       <div

@@ -71,6 +71,16 @@ def present_content_ops_read(raw: dict[str, Any]) -> dict[str, Any]:
         "publication_job_id": "",
         "readiness_surface": "content_review_internal_beta",
         "autonomous_publication_ready": autonomous_publication_ready(),
+        # Authority lock: Content Ops is a projection reader, not lifecycle SoT.
+        "projection_only": True,
+        "lifecycle_writer": False,
+        "editorial_authority": "Editorial Engine",
+        "publication_authority": "Publishing Engine",
+        "projection_authority_note": (
+            "Content Ops projects current-week evidence only. "
+            "Editorial Engine owns editorial decisions; Publishing Engine owns publication. "
+            "This surface does not rewrite lifecycle state."
+        ),
         "empty_reason": "",
         "empty_title": "No active week",
         "empty_message": _EMPTY_COPY["no_current_week"][1],

@@ -2,7 +2,7 @@
 
 {% block title %}Publishing Queue — WorkCrew CMS OS{% endblock %}
 {% block topbar_title %}Publishing Engine{% endblock %}
-{% block topbar_meta %}Orchestration only · Architecture v2.1 · no website/social impl{% endblock %}
+{% block topbar_meta %}Orchestration only · Architecture v2.2 · editorial ≠ publication{% endblock %}
 
 {% block topbar_right %}
   <span class="pill blue">Active: {{ active_week }}</span>
@@ -63,7 +63,8 @@
           <th>Job</th>
           <th>Bundle</th>
           <th>Channel</th>
-          <th>Status</th>
+          <th>Editorial</th>
+          <th>Publication</th>
           <th>Retries</th>
           <th></th>
         </tr>
@@ -74,7 +75,8 @@
           <td style="font-family:monospace;font-size:12px">{{ item.job_id }}</td>
           <td style="font-family:monospace">{{ item.bundle_id }}</td>
           <td>{{ item.channel }}</td>
-          <td><span class="pill blue">{{ item.state }}</span></td>
+          <td data-testid="pub-queue-editorial"><span class="pill gray">{{ item.editorial_status or item.editorial_phase or "—" }}</span></td>
+          <td data-testid="pub-queue-publication"><span class="pill blue">{{ item.publication_status or item.state }}</span></td>
           <td>{{ item.retry_count or 0 }}</td>
           <td><a class="btn btn-ghost btn-sm" href="/publishing/{{ item.job_id }}">Open</a></td>
         </tr>

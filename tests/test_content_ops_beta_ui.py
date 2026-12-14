@@ -283,6 +283,42 @@ def test_human_review_capabilities_only(client: TestClient) -> None:
     assert 'data-executes="false"' in html
 
 
+def test_projection_authority_lock_banner(client: TestClient) -> None:
+    html = _page(client, "human_review")
+    assert 'data-testid="projection-authority-lock"' in html
+    assert 'data-projection-only="true"' in html
+    assert 'data-lifecycle-writer="false"' in html
+    assert "Projection only." in html
+    assert "Editorial Engine" in html
+    assert "Publishing Engine" in html
+    presented = present_content_ops_read(
+        {
+            "ok": True,
+            "live": True,
+            "source": "content_ops_publication_truth",
+            "state": "ready",
+            "http_status": 200,
+            "contract": TARGET_READ_CONTRACT,
+            "projection": {
+                "week_id": "W12",
+                "stage": "human_review",
+                "next_action": "Human editorial decision required.",
+                "qa_status": "PASS",
+                "risk_class": "unproven",
+                "approval_required": True,
+                "publication_status": "not_started",
+                "publication_truth": "unproven",
+                "verification_status": "unproven",
+                "allowed_actions": ["approve", "reject", "request_changes"],
+            },
+        }
+    )
+    assert presented["projection_only"] is True
+    assert presented["lifecycle_writer"] is False
+    assert presented["editorial_authority"] == "Editorial Engine"
+    assert presented["publication_authority"] == "Publishing Engine"
+
+
 def test_research_capabilities_exclude_decisions(client: TestClient) -> None:
     html = _page(client, "research_drafting")
     assert _action_ids(html) == {"run_now", "open_artifact", "view_audit"}

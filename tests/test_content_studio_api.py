@@ -110,9 +110,21 @@ class TestContentStudioList:
             "final_output_path",
             "artifact_folder",
             "artifacts",
+            "artifact_kind",  # MOS-AD-01: weekly_content | campaign_pack
+            # Derived dual-status presentation (tracker schema unchanged).
+            "pipeline_status",
+            "editorial_status",
+            "editorial_status_owner",
+            "publication_status",
+            "publication_status_owner",
+            "authorizes_publish",
+            "dual_status_note",
         }
         assert set(item.keys()) == expected_fields
         assert isinstance(item["artifacts"], dict)
+        assert item["artifact_kind"] == "weekly_content"
+        assert item["publication_status"] == "Not Published"
+        assert item["authorizes_publish"] is False
 
 
 class TestContentStudioDetail:

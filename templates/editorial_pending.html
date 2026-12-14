@@ -33,7 +33,8 @@
         <tr>
           <th>Content</th>
           <th>Title</th>
-          <th>State</th>
+          <th>Editorial</th>
+          <th>Publication</th>
           <th>Phase</th>
           <th>Staging</th>
           <th></th>
@@ -44,7 +45,8 @@
         <tr data-testid="editorial-pending-row">
           <td style="font-family:monospace">{{ item.content_id }}</td>
           <td>{{ item.title or "—" }}</td>
-          <td><span class="pill blue">{{ item.editorial_state }}</span></td>
+          <td data-testid="ea-pending-editorial"><span class="pill blue">{{ item.editorial_status or item.editorial_state }}</span></td>
+          <td data-testid="ea-pending-publication"><span class="pill gray">{{ item.publication_status or "Not Published" }}</span></td>
           <td style="font-family:monospace">{{ item.phase }}</td>
           <td>{{ "yes" if item.staging_available else "no" }}</td>
           <td><a class="btn btn-ghost btn-sm" href="/editorial/{{ item.content_id }}">Review</a></td>

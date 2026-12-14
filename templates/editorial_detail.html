@@ -35,11 +35,22 @@
       <tbody>
         <tr><th style="width:180px">content_id</th><td style="font-family:monospace">{{ item.content_id }}</td></tr>
         <tr><th>title</th><td>{{ item.title or "—" }}</td></tr>
-        <tr><th>editorial_state</th><td><span class="pill blue">{{ item.editorial_state }}</span></td></tr>
+        <tr><th>editorial status</th>
+          <td data-testid="ea-editorial-status">
+            <span class="pill blue">{{ item.editorial_status or item.editorial_state }}</span>
+            <span class="status-label" style="margin-left:8px">Editorial Engine</span>
+          </td>
+        </tr>
+        <tr><th>publication status</th>
+          <td data-testid="ea-publication-status">
+            <span class="pill gray">{{ item.publication_status or "Not Published" }}</span>
+            <span class="status-label" style="margin-left:8px">independent of approval</span>
+          </td>
+        </tr>
         <tr><th>phase</th><td style="font-family:monospace">{{ item.phase }}</td></tr>
         <tr><th>bundle</th><td style="font-family:monospace;font-size:12px">{{ item.bundle }}</td></tr>
         <tr><th>staging</th><td>{{ item.staging_root or "—" }}</td></tr>
-        <tr><th>authorizes_publish</th><td>false (FDR-003)</td></tr>
+        <tr><th>authorizes_publish</th><td data-testid="ea-authorizes-publish">false (FDR-003)</td></tr>
         <tr><th>Content Studio</th><td><a href="{{ item.content_studio_path }}">{{ item.content_studio_path }}</a></td></tr>
       </tbody>
     </table>

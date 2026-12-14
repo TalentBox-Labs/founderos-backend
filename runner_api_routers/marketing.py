@@ -118,6 +118,11 @@ def marketing_generate(
         "stdout": _tail(r.stdout or ""),
         "stderr": _tail(r.stderr or ""),
         "output_path": str(output_path),
+        # Existing response enrichment only — no new HTTP surface.
+        "pack_writer": "MarketingCrew",
+        "week_bundle_writer": "GenerationCrew",
+        "publishes": False,
+        "publication_authority": "PublishingEngine",
     }
 
 
@@ -148,24 +153,26 @@ def marketing_publish(
     req: MarketingRequest,
     _: str | None = Depends(require_human_or_api_key),
 ) -> dict[str, Any]:
-    """Publish to all configured social channels. Requires confirmed=True."""
-    if not req.status_path:
-        raise HTTPException(status_code=400, detail="status_path is required")
-    if not req.confirmed:
-        raise HTTPException(status_code=400, detail="confirmed must be true to publish")
+    """Independent remote publication via this path is frozen (Gate 03 / C2).
 
-    logger.info(
-        "Publishing marketing content",
-        extra={"status_path": req.status_path, "brand": req.brand},
+    SocialPublisher remains in-tree for future Publishing Engine adapters.
+    HUMAN confirmation, SERVICE keys, and Content Ops membership do not
+    authorize remote publication here. Use Publishing Engine human
+    publication after editorial approval.
+    """
+    logger.warning(
+        "Denied independent marketing publish; SocialPublisher HTTP path frozen",
+        extra={
+            "status_path": req.status_path,
+            "confirmed": req.confirmed,
+            "brand": req.brand,
+        },
     )
-
-    try:
-        pub = _social_publisher()
-        return pub.publish_all(
-            req.status_path,
-            instagram_image_url=req.instagram_image_url,
-            confirmed=True,
-        )
-    except Exception as e:
-        logger.error(f"Marketing publish failed: {e}", exc_info=True)
-        return {"ok": False, "error": str(e)}
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "Independent remote publication via /marketing/publish is frozen. "
+            "Use the Publishing Engine human publication path after editorial "
+            "approval. SocialPublisher is not independently executable over HTTP."
+        ),
+    )

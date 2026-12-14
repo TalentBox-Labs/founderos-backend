@@ -1,19 +1,65 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}Founder OS{% endblock %}</title>
   <style>
-    /* ─── Design Tokens ──────────────────────────────────────────────────── */
-    :root {
+    /* ─── Design Tokens — Light Enterprise (default) / Hybrid Premium accent ─ */
+    :root,
+    [data-theme="light"] {
+      --bg:          #F4F6F8;
+      --surface:     #ffffff;
+      --surface2:    #EDF1F5;
+      --border:      #D0D7E2;
+      --accent:      #0F8A7A;
+      --accent-soft: #0F8A7A1a;
+      --accent-glow: #0F8A7A22;
+      --text:        #1B2838;
+      --text-muted:  #475569;
+      --text-dim:    #64748B;
+      --green:       #0F766E;
+      --green-soft:  #0F766E18;
+      --amber:       #B45309;
+      --amber-soft:  #B4530918;
+      --red:         #B91C1C;
+      --red-soft:    #B91C1C18;
+      --blue:        #1D4E89;
+      --blue-soft:   #1D4E8918;
+      --radius:      8px;
+      --radius-sm:   6px;
+      --shadow:      0 4px 20px #1B283814;
+      --surface-raised: #ffffff;
+      --text-primary: #1B2838;
+      --text-secondary: #64748B;
+      --success: #0F766E;
+      --warning: #B45309;
+      --danger: #B91C1C;
+      --info: #1D4E89;
+      --blocked: #64748B;
+      --unknown: #94a3b8;
+      --disabled: #94a3b8;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 24px;
+      --space-6: 32px;
+      --elevation-1: 0 1px 0 #1B28380a, 0 8px 24px #1B283812;
+      --motion: 150ms;
+      --sidebar-width: 232px;
+      --bp-laptop: 1100px;
+      --bp-tablet: 800px;
+    }
+    /* Dark appearance remains optional */
+    [data-theme="dark"] {
       --bg:          #0d0f14;
       --surface:     #141720;
       --surface2:    #1c2030;
       --border:      #242840;
-      --accent:      #5b6ef5;
-      --accent-soft: #3a4bcc22;
-      --accent-glow: #5b6ef540;
+      --accent:      #0F8A7A;
+      --accent-soft: #0F8A7A22;
+      --accent-glow: #0F8A7A40;
       --text:        #e4e8f0;
       --text-muted:  #a8b0c2;
       --text-dim:    #8b93a7;
@@ -25,8 +71,6 @@
       --red-soft:    #ef444420;
       --blue:        #3b82f6;
       --blue-soft:   #3b82f620;
-      --radius:      10px;
-      --radius-sm:   6px;
       --shadow:      0 4px 24px #00000040;
       --surface-raised: #1c2030;
       --text-primary: #e4e8f0;
@@ -35,21 +79,22 @@
       --warning: #f59e0b;
       --danger: #ef4444;
       --info: #3b82f6;
-      --blocked: #c4b5fd;
+      --blocked: #94a3b8;
       --unknown: #94a3b8;
       --disabled: #4b5563;
-      --space-1: 4px;
-      --space-2: 8px;
-      --space-3: 12px;
-      --space-4: 16px;
-      --space-5: 24px;
-      --space-6: 32px;
       --elevation-1: 0 1px 0 #ffffff0a, 0 8px 24px #00000055;
-      --motion: 150ms;
-      --sidebar-width: 232px;
-      --bp-laptop: 1100px;
-      --bp-tablet: 800px;
     }
+    .status-pair { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+    .status-label {
+      font-size: 10px; font-weight: 600; letter-spacing: .06em;
+      text-transform: uppercase; color: var(--text-dim);
+    }
+    .theme-toggle {
+      font-size: 11px; color: var(--text-dim); background: transparent;
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 4px 8px;
+    }
+    .theme-toggle:hover { color: var(--text); }
     /* ─── Reset ─────────────────────────────────────────────────────────── */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html { font-size: 15px; }
@@ -487,6 +532,9 @@
     <div class="org-badge" data-testid="founder-org-name">Workspace: <strong>{{ tenant.organization_name }}</strong></div>
     {% endif %}
     Active week: <strong>{{ active_week or "—" }}</strong>
+    <div style="margin-top:10px">
+      <button type="button" class="theme-toggle" id="fos-theme-toggle" data-testid="theme-toggle" aria-label="Toggle light or dark appearance">Appearance: Light</button>
+    </div>
     {% if identity is defined and identity and identity.is_human %}
     <div class="org-badge" data-testid="operator-context">{{ identity.display_name or identity.email or "Operator" }} · {{ identity.role or "member" }}</div>
     <form method="post" action="/logout" style="margin-top:10px">
@@ -656,6 +704,29 @@ async function apiPost(url, body) {
   });
   return r.json();
 }
+
+(function () {
+  const key = 'fos-appearance-theme';
+  const root = document.documentElement;
+  const btn = document.getElementById('fos-theme-toggle');
+  function apply(theme) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    root.setAttribute('data-theme', next);
+    if (btn) btn.textContent = next === 'dark' ? 'Appearance: Dark' : 'Appearance: Light';
+  }
+  try {
+    apply(window.localStorage.getItem(key) || 'light');
+  } catch (_) {
+    apply('light');
+  }
+  if (btn) {
+    btn.addEventListener('click', function () {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      apply(next);
+      try { window.localStorage.setItem(key, next); } catch (_) {}
+    });
+  }
+})();
 </script>
 {% block extra_js %}{% endblock %}
 </body>
