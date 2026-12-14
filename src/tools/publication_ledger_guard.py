@@ -79,17 +79,45 @@ def access_for(state: LedgerState) -> str:
     raise AssertionError(unreachable)
 
 
+def resolve_bind_dialect(bind: Any) -> str | None:
+    """Return the live SQLAlchemy dialect name, or None if unavailable.
+
+    Authority decisions must use this evidence. URL text, env labels, and
+    operator assertions are not substitutes.
+    """
+    try:
+        dialect = getattr(bind, "dialect", None)
+        name = getattr(dialect, "name", None)
+        if name is None:
+            return None
+        normalized = str(name).strip().lower()
+        return normalized or None
+    except Exception:
+        return None
+
+
 def decide_publication_access(
     *,
     reader_generation: int | None,
     stored_generation: int | None,
     stored_authority: str | None,
+    actual_dialect: str | None = None,
 ) -> LedgerState:
-    """Map observed marker values to a ledger state. This does not write."""
+    """Map observed marker values and live dialect to a ledger state.
+
+    PostgreSQL authority is compatible only when the live dialect is
+    PostgreSQL. Missing dialect evidence fails closed as UNKNOWN. This
+    function does not write.
+    """
     if reader_generation is None or stored_generation is None or not stored_authority:
         return LedgerState.UNKNOWN
     if reader_generation != stored_generation or stored_authority != LEDGER_AUTHORITY:
         return LedgerState.INCOMPATIBLE
+    if stored_authority == LEDGER_AUTHORITY:
+        if actual_dialect is None:
+            return LedgerState.UNKNOWN
+        if actual_dialect != "postgresql":
+            return LedgerState.INCOMPATIBLE
     return LedgerState.COMPATIBLE
 
 
@@ -176,11 +204,20 @@ def bootstrap_publication_ledger(session_factory: Any | None = None) -> LedgerSt
 
 
 def _bootstrap_once(factory: Any) -> LedgerState:
+    bind = _session_factory_bind(factory)
+    dialect = resolve_bind_dialect(bind)
     migrate_publication_attempts(factory)
     db = factory()
     try:
         row = db.get(PublicationLedgerCompatibility, 1)
         if row is None:
+            # Never seal postgresql authority onto a non-PostgreSQL bind.
+            if dialect != "postgresql":
+                return (
+                    LedgerState.UNKNOWN
+                    if dialect is None
+                    else LedgerState.INCOMPATIBLE
+                )
             db.add(
                 PublicationLedgerCompatibility(
                     singleton_id=1,
@@ -199,6 +236,7 @@ def _bootstrap_once(factory: Any) -> LedgerState:
             reader_generation=LEDGER_GENERATION,
             stored_generation=int(row.ledger_generation),
             stored_authority=str(row.authority or ""),
+            actual_dialect=dialect,
         )
     finally:
         db.close()
@@ -239,6 +277,7 @@ def inspect_publication_ledger_contract(session_factory: Any | None = None) -> d
                     inert_check = INERT_CHECK_NAME
             finally:
                 db.close()
+    dialect = resolve_bind_dialect(bind)
     return {
         "ledger_state": state.value,
         "publication_access": access_for(state),
@@ -249,6 +288,7 @@ def inspect_publication_ledger_contract(session_factory: Any | None = None) -> d
         "job_id_unique_constraint": job_unique,
         "inert_check_constraint": inert_check,
         "sqlite_authority": False,
+        "bind_dialect": dialect or "",
         "catalog_source": "database_inspector",
     }
 

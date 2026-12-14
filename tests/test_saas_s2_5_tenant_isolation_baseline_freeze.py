@@ -43,6 +43,7 @@ from revenue_os.services.qualified_demand_service import ACTION_HANDOFF as QD_HA
 from revenue_os.services.tenant_bootstrap import bootstrap_organization_for_users
 from revenue_os.services.tenant_context import TenantContext, membership_role_allows_mutation
 from revenue_os.services.tenant_resolution import ORGANIZATION_COOKIE
+from tests.conftest import set_test_organization_cookie
 from runner_api import app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -267,7 +268,7 @@ def _login(
     r = client.post("/api/v1/identity/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
     if org_id is not None:
-        client.cookies.set(ORGANIZATION_COOKIE, org_id)
+        set_test_organization_cookie(client, org_id)
 
 
 # ── Baseline artifact integrity ─────────────────────────────────────────────
