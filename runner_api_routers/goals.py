@@ -16,6 +16,7 @@ from revenue_os.services.hermes_planner import (
     create_goal,
     run_goal_check,
 )
+from runner_api_routers.hermes import _reject_hermes_http_execution
 from runner_api_routers.utils import _verify_api_key
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ def create_goal_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Create a goal. Hermes snapshots the baseline and generates the plan."""
+    _reject_hermes_http_execution()
     try:
         goal = create_goal(
             title=req.title,
@@ -58,6 +60,7 @@ def list_goals(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """List goals with live progress."""
+    _reject_hermes_http_execution()
     db = SessionLocal()
     try:
         query = db.query(Goal).order_by(Goal.created_at.desc())
@@ -77,6 +80,7 @@ def get_goal(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Goal detail including its full plan and step results."""
+    _reject_hermes_http_execution()
     db = SessionLocal()
     try:
         goal = db.get(Goal, goal_id)
@@ -99,6 +103,7 @@ def check_goal_now(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Run one Hermes cycle for this goal immediately."""
+    _reject_hermes_http_execution()
     try:
         result = run_goal_check(goal_id)
     except ValueError as e:
@@ -108,11 +113,13 @@ def check_goal_now(
 
 @router.post("/{goal_id}/pause")
 def pause_goal(goal_id: str, _: str | None = Depends(_verify_api_key)) -> dict[str, Any]:
+    _reject_hermes_http_execution()
     return _set_status(goal_id, "paused")
 
 
 @router.post("/{goal_id}/resume")
 def resume_goal(goal_id: str, _: str | None = Depends(_verify_api_key)) -> dict[str, Any]:
+    _reject_hermes_http_execution()
     return _set_status(goal_id, "active")
 
 

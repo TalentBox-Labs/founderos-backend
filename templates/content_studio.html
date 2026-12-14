@@ -2,7 +2,7 @@
 
 {% block title %}Content Studio — WorkCrew CMS OS{% endblock %}
 {% block topbar_title %}Content Studio{% endblock %}
-{% block topbar_meta %}Read-only inventory via Content Studio API{% endblock %}
+{% block topbar_meta %}Read-only inventory · pipeline status ≠ publication (FDR-003){% endblock %}
 
 {% block topbar_right %}
   <span class="pill blue">Active: {{ active_week }}</span>
@@ -60,7 +60,8 @@
         <tr>
           <th>Week / ID</th>
           <th>Title</th>
-          <th>Status</th>
+          <th>Pipeline / editorial</th>
+          <th>Publication</th>
           <th>QA</th>
           <th>Current step</th>
           <th>Artifacts</th>
@@ -84,7 +85,18 @@
           <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
             {{ item.title or "—" }}
           </td>
-          <td><span class="pill blue">{{ item.status or "—" }}</span></td>
+          <td>
+            <div class="status-pair" data-testid="cs-editorial-status">
+              <span class="status-label">Editorial</span>
+              <span class="pill blue">{{ item.editorial_status or item.status or "—" }}</span>
+            </div>
+          </td>
+          <td>
+            <div class="status-pair" data-testid="cs-publication-status">
+              <span class="status-label">Publication</span>
+              <span class="pill gray">{{ item.publication_status or "Not Published" }}</span>
+            </div>
+          </td>
           <td>
             {% if item.qa_status == "PASS" %}
               <span class="pill green">PASS</span>

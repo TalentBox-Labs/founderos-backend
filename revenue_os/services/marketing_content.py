@@ -44,8 +44,13 @@ _DEFERRED_REASON = (
 # ── Agent 6: Content Writer (deferred — overlaps src/marketing_crew.py's blog_writer) ──
 
 
-def write_content(content_type: str, topic: str, context: str = "", publish: bool = True, *, organization_id: str) -> dict[str, Any]:
-    return {"ok": False, "reason": _DEFERRED_REASON}
+def write_content(content_type: str, topic: str, context: str = "", publish: bool = False, *, organization_id: str) -> dict[str, Any]:
+    """Deferred — MarketingCrew is the sole pack writer (AI CMO coordinates).
+
+    ``publish`` defaults to False and is ignored: this path never publishes.
+    """
+    del content_type, topic, context, publish, organization_id
+    return {"ok": False, "reason": _DEFERRED_REASON, "publishes": False}
 
 
 # ── Agent 7: LinkedIn Content (deferred — overlaps src/marketing_crew.py's social_copywriter) ──

@@ -34,6 +34,7 @@ from src.tools.publication_ledger_guard import (
     LedgerState,
     inspect_publication_ledger_contract,
 )
+from src.ui.lifecycle_status import publishing_dual_status
 from src.tools.seo_engine import analyze_technical_site
 from runner_api_routers.utils import (
     _last_run_summary,
@@ -647,7 +648,10 @@ def page_publishing_queue(request: Request) -> HTMLResponse | RedirectResponse:
     api_error: str | None = None
     items: list[dict[str, Any]] = []
     try:
-        items = pe.list_queue(include_terminal=True)
+        items = [
+            publishing_dual_status(dict(job))
+            for job in pe.list_queue(include_terminal=True)
+        ]
     except Exception as exc:  # noqa: BLE001
         logger.exception("Publishing queue failed")
         api_error = str(exc) or "Publishing queue failure"
@@ -683,6 +687,7 @@ def page_publishing_detail(job_id: str, request: Request) -> HTMLResponse | Redi
         if job is None:
             not_found = True
         else:
+            job = publishing_dual_status(dict(job))
             audit = pe.load_audit_for_job(job_id)
     except Exception as exc:  # noqa: BLE001
         logger.exception("Publishing detail failed")

@@ -2,7 +2,7 @@
 
 {% block title %}{{ job_id }} — Publishing — WorkCrew CMS OS{% endblock %}
 {% block topbar_title %}Publish Detail{% endblock %}
-{% block topbar_meta %}Manual publish · orchestration only{% endblock %}
+{% block topbar_meta %}Manual publish · editorial prerequisite ≠ publication state{% endblock %}
 
 {% block topbar_right %}
   <span class="pill blue">Active: {{ active_week }}</span>
@@ -31,7 +31,18 @@
         <tr><th style="width:180px">job_id</th><td style="font-family:monospace;font-size:12px">{{ job.job_id }}</td></tr>
         <tr><th>bundle</th><td style="font-family:monospace">{{ job.bundle_id }}</td></tr>
         <tr><th>target channel</th><td>{{ job.channel }} <span class="pill gray">{{ job.channel_owner }}</span></td></tr>
-        <tr><th>status</th><td><span class="pill blue" data-testid="pub-status">{{ job.state }}</span></td></tr>
+        <tr><th>editorial status</th>
+          <td data-testid="pub-editorial-status">
+            <span class="pill blue">{{ job.editorial_status or job.editorial_phase or "—" }}</span>
+            <span class="status-label" style="margin-left:8px">prerequisite context</span>
+          </td>
+        </tr>
+        <tr><th>publication status</th>
+          <td data-testid="pub-publication-status">
+            <span class="pill blue" data-testid="pub-status">{{ job.publication_status or job.state }}</span>
+            <span class="status-label" style="margin-left:8px">Publishing Engine</span>
+          </td>
+        </tr>
         <tr><th>requested_by</th><td>{{ job.requested_by }}</td></tr>
         <tr><th>retry_count</th><td>{{ job.retry_count or 0 }}</td></tr>
         <tr><th>bundle path</th><td style="font-family:monospace;font-size:12px">{{ job.bundle or "—" }}</td></tr>

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from revenue_os.database import SessionLocal
 from revenue_os.models.contact import ContactStatus
@@ -29,6 +29,19 @@ from runner_api_routers.utils import _verify_api_key
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/hermes", tags=["hermes"])
+
+_HERMES_HTTP_FROZEN_DETAIL = (
+    "Hermes HTTP execution is frozen. Registration is not execution permission. "
+    "SERVICE and HUMAN credentials cannot authorize Hermes deal creation, "
+    "outreach, or unscoped commercial reads over this router. "
+    "Organization-scoped Hermes HTTP requires a separate identity architecture gate."
+)
+
+
+def _reject_hermes_http_execution() -> None:
+    """Fail closed before any Hermes HTTP side effect or unscoped read."""
+    logger.warning("Denied Hermes HTTP execution; router frozen (Gate 03 / C1)")
+    raise HTTPException(status_code=403, detail=_HERMES_HTTP_FROZEN_DETAIL)
 
 
 class ScoreContactsRequest(BaseModel):
@@ -63,6 +76,7 @@ def score_contacts_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Score multiple contacts without mutating Contact.status."""
+    _reject_hermes_http_execution()
     logger.info(
         "Scoring contacts",
         extra={"contact_count": len(req.contact_ids)},
@@ -92,6 +106,7 @@ def get_lead_scores(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Get contacts by score range."""
+    _reject_hermes_http_execution()
     logger.info(
         "Fetching leads by score",
         extra={"min_score": min_score, "max_score": max_score, "status": status},
@@ -133,6 +148,7 @@ def score_distribution_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Get distribution of lead scores across all contacts."""
+    _reject_hermes_http_execution()
     logger.info("Fetching score distribution")
 
     db = SessionLocal()
@@ -152,7 +168,8 @@ def qualify_contacts_endpoint(
     req: QualifyContactsRequest,
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
-    """Create deals from qualified contacts."""
+    """Create deals from qualified contacts — frozen (Gate 03 / C1)."""
+    _reject_hermes_http_execution()
     logger.info(
         "Qualifying contacts and creating deals",
         extra={"contact_count": len(req.contact_ids)},
@@ -202,6 +219,7 @@ def pipeline_health_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Get overall pipeline health and forecast."""
+    _reject_hermes_http_execution()
     logger.info("Fetching pipeline health")
 
     db = SessionLocal()
@@ -232,6 +250,7 @@ def pipeline_forecast_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Get pipeline forecast for next N days."""
+    _reject_hermes_http_execution()
     logger.info("Forecasting pipeline", extra={"days": days})
 
     db = SessionLocal()
@@ -261,6 +280,7 @@ def deals_at_risk_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Get deals at risk of being lost."""
+    _reject_hermes_http_execution()
     logger.info("Fetching at-risk deals")
 
     db = SessionLocal()
@@ -287,6 +307,7 @@ def revenue_summary_endpoint(
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
     """Comprehensive revenue summary for Hermes dashboard."""
+    _reject_hermes_http_execution()
     logger.info("Generating revenue summary")
 
     db = SessionLocal()
@@ -348,7 +369,8 @@ def sdr_outreach_endpoint(
     req: SDROutreachRequest,
     _: str | None = Depends(_verify_api_key),
 ) -> dict[str, Any]:
-    """Trigger SDR crew to execute outreach for a qualified lead."""
+    """Trigger SDR crew outreach — frozen (Gate 03 / C1)."""
+    _reject_hermes_http_execution()
     logger.info("Triggering SDR outreach", extra={"contact_id": req.contact_id})
 
     db = SessionLocal()

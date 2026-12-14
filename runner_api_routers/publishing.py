@@ -22,6 +22,7 @@ from src.tools.publication_ledger_guard import (
     PublicationLedgerDenied,
     require_publication_ledger,
 )
+from src.ui.lifecycle_status import publishing_dual_status
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/publishing", tags=["publishing"])
@@ -41,13 +42,16 @@ class PublishActionRequest(BaseModel):
 
 def _job_view(job: dict[str, Any]) -> dict[str, Any]:
     jid = str(job.get("job_id") or "")
+    dual = publishing_dual_status(dict(job))
     return {
         "ok": True,
-        "job": job,
+        "job": dual,
         "job_id": jid,
-        "bundle_id": job.get("bundle_id"),
-        "channel": job.get("channel"),
-        "state": job.get("state"),
+        "bundle_id": dual.get("bundle_id"),
+        "channel": dual.get("channel"),
+        "state": dual.get("state"),
+        "editorial_status": dual.get("editorial_status"),
+        "publication_status": dual.get("publication_status"),
         "audit": pe.load_audit_for_job(jid),
         "orchestration_only": True,
         "website_engine": False,
@@ -74,7 +78,7 @@ def list_publishing_jobs(
 ) -> dict[str, Any]:
     """Publish queue — orchestration jobs only."""
     logger.info("Publishing jobs list")
-    items = pe.list_queue(include_terminal=include_terminal)
+    items = [publishing_dual_status(dict(job)) for job in pe.list_queue(include_terminal=include_terminal)]
     return {
         "ok": True,
         "count": len(items),

@@ -2,7 +2,7 @@
 
 {% block title %}{{ content_id }} — Content Studio — WorkCrew CMS OS{% endblock %}
 {% block topbar_title %}Content Studio · {{ content_id }}{% endblock %}
-{% block topbar_meta %}Read-only detail via Content Studio API{% endblock %}
+{% block topbar_meta %}Read-only detail · editorial ≠ publication{% endblock %}
 
 {% block topbar_right %}
   <span class="pill blue">Active: {{ active_week }}</span>
@@ -52,7 +52,19 @@
       <tbody>
         <tr><th style="width:180px">content_id</th><td style="font-family:monospace">{{ item.content_id }}</td></tr>
         <tr><th>title</th><td>{{ item.title or "—" }}</td></tr>
-        <tr><th>status</th><td><span class="pill blue">{{ item.status or "—" }}</span></td></tr>
+        <tr><th>pipeline / editorial status</th>
+          <td data-testid="cs-detail-editorial-status">
+            <span class="pill blue">{{ item.editorial_status or item.status or "—" }}</span>
+            <span class="status-label" style="margin-left:8px">tracker field · not publish authority</span>
+          </td>
+        </tr>
+        <tr><th>publication status</th>
+          <td data-testid="cs-detail-publication-status">
+            <span class="pill gray">{{ item.publication_status or "Not Published" }}</span>
+            <span class="status-label" style="margin-left:8px">Publishing Engine only</span>
+          </td>
+        </tr>
+        <tr><th>authorizes_publish</th><td data-testid="cs-detail-authorizes-publish">false</td></tr>
         <tr><th>qa_status</th><td>{{ item.qa_status or "—" }}</td></tr>
         <tr><th>current_step</th><td>{{ item.current_step or "—" }}</td></tr>
         <tr><th>next_step</th><td>{{ item.next_step or "—" }}</td></tr>

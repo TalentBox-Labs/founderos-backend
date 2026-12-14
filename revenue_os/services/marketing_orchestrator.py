@@ -6,6 +6,11 @@ Design / Social Media) -> Email + WhatsApp -> Campaign Manager ->
 Marketing Automation -> Analytics -> back to the founder. Each stage's
 real output feeds the next stage's input — this is one pipeline run, not
 20 independent calls glued together after the fact.
+
+Content / social pack stages are coordinated to MarketingCrew (sole
+multi-channel pack writer). GenerationCrew remains the week-bundle writer
+for Studio → Editorial and is never invoked from this cycle. Publication
+is never authorized here (Publishing Engine only; FDR-003).
 """
 
 from __future__ import annotations
@@ -19,12 +24,18 @@ def run_marketing_cycle(query: str = "", business_context: str = "", *, organiza
     """One full CMO cycle. Returns every stage's real result — nothing
     summarized away — plus a consolidated executive summary at the end.
 
-    Content Strategy / Content Writer / Social Media stages are currently
-    deferred (superseded by src/marketing_crew.py — see
-    docs/marketing/P1_MARKETING_OS_PRIORITY_DECISION.md) and degrade
-    gracefully to empty results rather than breaking the pipeline."""
+    Pack writing is coordinated to MarketingCrew; legacy RevenueOS content /
+    social writers are not invoked. GenerationCrew is not invoked (week
+    bundles stay on the Studio/Editorial path)."""
     from revenue_os.agents.orchestration import AgentCoordinator
-    from revenue_os.services import marketing_analytics, marketing_campaigns, marketing_content, marketing_research, marketing_strategy
+    from revenue_os.services import (
+        marketing_analytics,
+        marketing_campaigns,
+        marketing_content,
+        marketing_crew_coordination,
+        marketing_research,
+        marketing_strategy,
+    )
 
     report: dict[str, Any] = {"ok": True, "stages": {}}
     seed_topic = query or business_context or "industry trends and buyer pain points"
@@ -47,8 +58,28 @@ def run_marketing_cycle(query: str = "", business_context: str = "", *, organiza
     report["stages"]["seo_strategy"] = {"recommendations": seo.get("recommendations", []), "topic_clusters": seo.get("topic_clusters", [])}
 
     first_topic = ((strategy.get("weeks") or [{}])[0]).get("topic") or seed_topic
-    written = marketing_content.write_content("blog post", first_topic, ctx, publish=True, organization_id=organization_id)
-    report["stages"]["content_writer"] = {"article_id": written.get("article_id"), "title": written.get("title")}
+    pack = marketing_crew_coordination.coordinate_pack_generation(
+        topic=first_topic,
+        context=ctx,
+        organization_id=organization_id,
+    )
+    report["stages"]["crew_coordination"] = {
+        "coordinator": marketing_crew_coordination.COORDINATOR,
+        "pack_writer": pack.get("pack_writer"),
+        "week_bundle_writer": pack.get("week_bundle_writer"),
+        "publication_authority": pack.get("publication_authority"),
+        "generation_crew_invoked": pack.get("generation_crew_invoked"),
+        "duplicate_generation_prevented": pack.get("duplicate_generation_prevented"),
+        "legacy_writers_invoked": pack.get("legacy_writers_invoked"),
+        "publishes": False,
+    }
+    report["stages"]["content_writer"] = {
+        "article_id": pack.get("article_id"),
+        "title": pack.get("title"),
+        "pack_writer": pack.get("pack_writer"),
+        "publishes": False,
+        "duplicate_generation_prevented": True,
+    }
 
     video = marketing_content.plan_video(first_topic, ctx, organization_id=organization_id)
     report["stages"]["video_strategy"] = {"hook": video.get("hook"), "talking_points": video.get("talking_points")}
@@ -56,8 +87,12 @@ def run_marketing_cycle(query: str = "", business_context: str = "", *, organiza
     brief = marketing_content.create_design_brief("social graphic", first_topic, ctx, organization_id=organization_id)
     report["stages"]["creative_design"] = {"concept": brief.get("concept"), "headline": brief.get("headline")}
 
-    social = marketing_content.draft_social_posts(first_topic, ["linkedin", "x"], ctx, organization_id=organization_id)
-    report["stages"]["social_media"] = {"approval_id": social.get("approval_id")}
+    report["stages"]["social_media"] = {
+        "approval_id": pack.get("approval_id"),
+        "pack_writer": pack.get("pack_writer"),
+        "publishes": False,
+        "duplicate_generation_prevented": True,
+    }
 
     email = marketing_campaigns.draft_email_campaign("newsletter", ctx, organization_id=organization_id)
     report["stages"]["email_marketing"] = {"approval_id": email.get("approval_id"), "recipient_count": email.get("recipient_count")}
@@ -70,7 +105,7 @@ def run_marketing_cycle(query: str = "", business_context: str = "", *, organiza
     report["stages"]["campaign_manager"] = {"campaign_id": campaign_id}
 
     automation = marketing_campaigns.trigger_marketing_automation(
-        "marketing-cycle-completed", {"campaign_id": campaign_id, "article_id": written.get("article_id")},
+        "marketing-cycle-completed", {"campaign_id": campaign_id, "article_id": pack.get("article_id")},
         organization_id=organization_id,
     )
     report["stages"]["marketing_automation"] = {"ok": automation.get("ok"), "note": automation.get("note")}
@@ -81,8 +116,9 @@ def run_marketing_cycle(query: str = "", business_context: str = "", *, organiza
     AgentCoordinator.touch_agent(AGENT_ORCHESTRATOR)
     AgentCoordinator.send_message(
         AGENT_ORCHESTRATOR, "copilot", f"Completed a marketing cycle — campaign {campaign_id}",
-        data={"campaign_id": campaign_id, "article_id": written.get("article_id")},
+        data={"campaign_id": campaign_id, "article_id": pack.get("article_id"), "publishes": False},
     )
 
     report["executive_summary"] = analytics.get("executive_summary")
+    report["authority"] = marketing_crew_coordination.authority_map()
     return report

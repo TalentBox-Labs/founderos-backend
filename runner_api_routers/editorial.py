@@ -6,6 +6,7 @@ E6B readiness remains read-only. E7 adds additive approval endpoints only.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +14,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from runner_api_routers.content_studio import build_content_detail, build_content_list
-from revenue_os.services.content_ops_authority import content_ops_human_actor
+from revenue_os.services.content_ops_authority import (
+    CONTENT_OPS_BETA_ORGANIZATION_ENV,
+    content_ops_human_actor,
+)
 from runner_api_routers.utils import PROJECT_ROOT, require_human_or_api_key
+from src.marketing_pack_artifacts import is_pack_content_id
 from src.tools import editorial_approval as ea
+from src.ui.lifecycle_status import PUBLICATION_NOT_PUBLISHED, editorial_dual_status
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/editorial", tags=["editorial"])
@@ -142,46 +148,78 @@ def _readiness_summary(
     return "all_default_reports_pass"
 
 
+def _studio_organization_id() -> str | None:
+    pinned = os.environ.get(CONTENT_OPS_BETA_ORGANIZATION_ENV, "").strip()
+    return pinned or None
+
+
 def build_editorial_readiness(content_id: str) -> dict[str, Any]:
-    """Build readiness payload from tracker + artifacts + existing QA reports."""
-    detail = build_content_detail(content_id)
+    """Build readiness payload from Studio evidence (week tracker or campaign pack)."""
+    org_id = _studio_organization_id()
+    detail = build_content_detail(content_id, organization_id=org_id)
     item = detail["item"]
     artifacts = dict(item.get("artifacts") or {})
+    pack_flow = is_pack_content_id(content_id) or item.get("artifact_kind") == "campaign_pack"
 
     draft_available = bool(artifacts.get("draft"))
     final_artifact_available = bool(artifacts.get("final"))
     publish_checklist_available = bool(artifacts.get("checklist"))
 
     reports: dict[str, dict[str, Any]] = {}
-    for name, suffix in _DEFAULT_REPORTS + _OPTIONAL_REPORTS:
-        reports[name] = _inspect_report(content_id, suffix)
-
-    draft_report = reports["draft_validator"]
-    structure_report = reports["structure_checker"]
-    metadata_report = reports["metadata_checker"]
-
-    # qa_available: existing Founder QA evidence (draft validation report and/or tracker qa_status).
-    qa_status = str(item.get("qa_status") or "").strip()
-    qa_available = bool(draft_report["available"] or qa_status or reports["crewai_qa"]["available"])
-
-    default_verdicts = [reports[name]["verdict"] for name, _ in _DEFAULT_REPORTS]
-    if any(v == "FAIL" for v in default_verdicts):
-        validation_passed: bool | None = False
-    elif all(v == "PASS" for v in default_verdicts):
-        validation_passed = True
+    if pack_flow:
+        # Packs do not use week QA report filenames; completeness is pack-local.
+        for name, suffix in _DEFAULT_REPORTS + _OPTIONAL_REPORTS:
+            reports[name] = {
+                "available": False,
+                "path": f"output/qa_reports/{content_id}_{suffix}",
+                "verdict": "not_applicable",
+            }
+        complete = bool(item.get("pack_complete"))
+        validation_passed: bool | None = True if complete else False
+        summary = (
+            "campaign_pack_complete"
+            if complete
+            else "incomplete_evidence"
+        )
+        qa_available = complete
+        metadata_valid: bool | None = complete
+        structure_valid: bool | None = complete
     else:
-        validation_passed = None
+        for name, suffix in _DEFAULT_REPORTS + _OPTIONAL_REPORTS:
+            reports[name] = _inspect_report(content_id, suffix)
 
-    summary = _readiness_summary(
-        draft_available=draft_available,
-        final_artifact_available=final_artifact_available,
-        reports=reports,
-    )
+        draft_report = reports["draft_validator"]
+        metadata_report = reports["metadata_checker"]
+
+        qa_status = str(item.get("qa_status") or "").strip()
+        qa_available = bool(
+            draft_report["available"] or qa_status or reports["crewai_qa"]["available"]
+        )
+
+        default_verdicts = [reports[name]["verdict"] for name, _ in _DEFAULT_REPORTS]
+        if any(v == "FAIL" for v in default_verdicts):
+            validation_passed = False
+        elif all(v == "PASS" for v in default_verdicts):
+            validation_passed = True
+        else:
+            validation_passed = None
+
+        summary = _readiness_summary(
+            draft_available=draft_available,
+            final_artifact_available=final_artifact_available,
+            reports=reports,
+        )
+        metadata_valid = _bool_from_verdict(metadata_report["verdict"])
+        structure_valid = _bool_from_verdict(reports["structure_checker"]["verdict"])
 
     return {
         "ok": True,
-        "content_id": content_id,
+        "content_id": content_id.upper() if pack_flow else content_id,
         "content_studio_path": f"/content-studio/{content_id}",
+        "artifact_kind": "campaign_pack" if pack_flow else "weekly_content",
+        "artifact_revision": item.get("pack_revision"),
+        "pack_root": item.get("pack_root"),
+        "pack_complete": item.get("pack_complete"),
         "tracker": {
             "status": item.get("status") or "",
             "qa_status": item.get("qa_status") or "",
@@ -199,8 +237,8 @@ def build_editorial_readiness(content_id: str) -> dict[str, Any]:
             "editor_review_available": final_artifact_available,
             "qa_available": qa_available,
             "validation_passed": validation_passed,
-            "metadata_valid": _bool_from_verdict(metadata_report["verdict"]),
-            "structure_valid": _bool_from_verdict(structure_report["verdict"]),
+            "metadata_valid": metadata_valid,
+            "structure_valid": structure_valid,
             "final_artifact_available": final_artifact_available,
             "publish_checklist_available": publish_checklist_available,
             "readiness_summary": summary,
@@ -239,18 +277,23 @@ def build_editorial_item(content_id: str) -> dict[str, Any]:
 def build_editorial_item_from_readiness(readiness: dict[str, Any]) -> dict[str, Any]:
     content_id = str(readiness.get("content_id") or "")
     tracker = dict(readiness.get("tracker") or {})
-    return ea.build_item_view(
+    view = ea.build_item_view(
         content_id=content_id,
         title=str(tracker.get("title") or ""),
         artifacts=dict(readiness.get("artifacts") or {}),
         readiness=dict(readiness.get("readiness") or {}),
         tracker=tracker,
+        artifact_kind=str(readiness.get("artifact_kind") or "") or None,
+        artifact_revision=str(readiness.get("artifact_revision") or "") or None,
+        pack_root=str(readiness.get("pack_root") or "") or None,
+        pack_complete=readiness.get("pack_complete"),
     )
+    return editorial_dual_status(view)
 
 
 def build_editorial_pending() -> dict[str, Any]:
     """Pending queue: content not successfully Approved for suggested phase."""
-    listing = build_content_list()
+    listing = build_content_list(organization_id=_studio_organization_id())
     pending: list[dict[str, Any]] = []
     for raw in listing.get("items") or []:
         cid = str(raw.get("content_id") or "").strip()
@@ -267,6 +310,11 @@ def build_editorial_pending() -> dict[str, Any]:
                     "content_id": view["content_id"],
                     "title": view.get("title") or "",
                     "editorial_state": view["editorial_state"],
+                    "editorial_status": view.get("editorial_status") or view["editorial_state"],
+                    "publication_status": view.get(
+                        "publication_status", PUBLICATION_NOT_PUBLISHED
+                    ),
+                    "authorizes_publish": False,
                     "phase": view["phase"],
                     "bundle": view["bundle"],
                     "staging_available": view["staging_available"],
@@ -299,17 +347,25 @@ def _run_decision(
 ) -> dict[str, Any]:
     readiness = build_editorial_readiness(content_id)
     tracker = dict(readiness.get("tracker") or {})
+    pack_flow = (
+        is_pack_content_id(content_id)
+        or readiness.get("artifact_kind") == "campaign_pack"
+    )
     try:
         result = ea.apply_decision(
             content_id=content_id,
             decision=decision,
             approver=body.approver,
             notes=body.notes or "",
-            phase=body.phase,
-            staging_root=body.staging_root,
+            phase=("pack" if pack_flow else body.phase),
+            staging_root=(None if pack_flow else body.staging_root),
             artifacts=dict(readiness.get("artifacts") or {}),
             readiness_summary=(readiness.get("readiness") or {}).get("readiness_summary"),
             validation_passed=(readiness.get("readiness") or {}).get("validation_passed"),
+            artifact_kind=str(readiness.get("artifact_kind") or "") or None,
+            artifact_revision=str(readiness.get("artifact_revision") or "") or None,
+            pack_root=str(readiness.get("pack_root") or "") or None,
+            pack_complete=readiness.get("pack_complete"),
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

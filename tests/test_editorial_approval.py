@@ -143,6 +143,8 @@ class TestEditorialApprovalAPI:
         assert body["staging_available"] is True
         assert body["authorizes_publish"] is False
         assert body["can_approve"] is True
+        assert body["publication_status"] == "Not Published"
+        assert body["editorial_status"] == body["editorial_state"]
 
     def test_approve_promotion(
         self, cms_client: TestClient, approval_env: dict[str, Any]
@@ -175,6 +177,52 @@ class TestEditorialApprovalAPI:
         assert rec["utc_timestamp"]
         assert rec["notes"] == "Ship phase 2b"
         assert rec["authorizes_publish"] is False
+
+    def test_approve_does_not_invoke_publishing_or_external_publisher(
+        self,
+        cms_client: TestClient,
+        approval_env: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Material FDR-003: editorial approve must not start a publish attempt."""
+        calls: list[str] = []
+
+        def _track(name: str):
+            def _inner(*_a: Any, **_k: Any) -> Any:
+                calls.append(name)
+                raise AssertionError(f"unexpected publisher call: {name}")
+
+            return _inner
+
+        monkeypatch.setattr(
+            "src.tools.publishing_engine.create_publish_job",
+            _track("create_publish_job"),
+            raising=False,
+        )
+        monkeypatch.setattr(
+            "src.tools.publishing_engine.manual_publish",
+            _track("manual_publish"),
+            raising=False,
+        )
+        monkeypatch.setattr(
+            "runner_api_routers.marketing._social_publisher",
+            _track("social_publisher"),
+            raising=False,
+        )
+
+        r = cms_client.post(
+            "/api/v1/editorial/W99/approve",
+            json={"approver": "Krishna Founder", "notes": "No publish"},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["authorizes_publish"] is False
+        assert body["promotion"]["publishes"] is False
+        item = body.get("item") or {}
+        assert item.get("publication_status") == "Not Published"
+        assert item.get("editorial_status") == body["editorial_state"]
+        assert calls == []
+        approval_env["promote_mock"].assert_called_once()
 
     def test_reject(
         self, cms_client: TestClient, approval_env: dict[str, Any]

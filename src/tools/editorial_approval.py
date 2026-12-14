@@ -37,7 +37,7 @@ VALID_DECISIONS = frozenset(
     {DECISION_APPROVE, DECISION_REJECT, DECISION_REQUEST_CHANGES}
 )
 
-VALID_PHASES = frozenset({"2a", "2b", "3"})
+VALID_PHASES = frozenset({"2a", "2b", "3", "pack"})
 
 # Display states for the Editorial Approval Engine (decision layer; not tracker.csv).
 STATE_DRAFT = "Draft"
@@ -85,7 +85,17 @@ _FORBIDDEN_APPROVER_NAMES = frozenset(
     }
 )
 
-_CONTENT_ID_RE = re.compile(r"^W\d{2}[A-Z]?$", re.IGNORECASE)
+_WEEK_CONTENT_ID_RE = re.compile(r"^W\d{2}[A-Z]?$", re.IGNORECASE)
+# MOS-AD-01 pack shapes: canonical PCK-{brand}--{slug} or legacy single-join.
+# Ambiguous legacy values are rejected at parse_pack_content_id (fail closed).
+_PACK_CONTENT_ID_RE = re.compile(
+    r"^PCK-(?:[A-Z0-9]+(?:-[A-Z0-9]+)*--[A-Z0-9]+(?:-[A-Z0-9]+)*|[A-Z0-9]+(?:-[A-Z0-9]+)+)$",
+    re.IGNORECASE,
+)
+_CONTENT_ID_RE = re.compile(
+    r"^(?:W\d{2}[A-Z]?|PCK-(?:[A-Z0-9]+(?:-[A-Z0-9]+)*--[A-Z0-9]+(?:-[A-Z0-9]+)*|[A-Z0-9]+(?:-[A-Z0-9]+)+))$",
+    re.IGNORECASE,
+)
 
 PHASE_FILES: dict[str, tuple[str, ...]] = {
     "2a": PHASE2A_PROMOTION_FILENAMES,
@@ -113,10 +123,18 @@ def normalize_content_id(content_id: str) -> str:
     return cid
 
 
+def is_campaign_pack_id(content_id: str) -> bool:
+    return bool(_PACK_CONTENT_ID_RE.match((content_id or "").strip()))
+
+
+def is_week_bundle_id(content_id: str) -> bool:
+    return bool(_WEEK_CONTENT_ID_RE.match((content_id or "").strip()))
+
+
 def normalize_phase(phase: str | None) -> str:
     p = (phase or "").strip().lower()
     if p not in VALID_PHASES:
-        raise ValueError(f"Invalid phase (must be 2a|2b|3): {phase!r}")
+        raise ValueError(f"Invalid phase (must be 2a|2b|3|pack): {phase!r}")
     return p
 
 
@@ -228,16 +246,26 @@ def latest_decision(
     return rows[-1]
 
 
-def successful_approve_for_phase(content_id: str, phase: str) -> dict[str, Any] | None:
+def successful_approve_for_phase(
+    content_id: str,
+    phase: str,
+    *,
+    artifact_revision: str | None = None,
+) -> dict[str, Any] | None:
     for rec in reversed(load_decisions_for(content_id)):
         if str(rec.get("phase", "")).lower() != phase.lower():
             continue
         if rec.get("decision") != DECISION_APPROVE:
             continue
         promo = rec.get("promotion") or {}
-        if promo.get("ok") is True:
-            return rec
-        # approve without promotion block (should not happen) still counts if marked ok
+        if promo.get("ok") is not True:
+            continue
+        # Stale-approval guard: regenerated packs cannot inherit prior approval.
+        if artifact_revision is not None:
+            prior_rev = str(rec.get("artifact_revision") or "")
+            if prior_rev and prior_rev != artifact_revision:
+                continue
+        return rec
     return None
 
 
@@ -316,11 +344,16 @@ def apply_decision(
     validation_passed: bool | None = None,
     promote_fn: PromoteFn | None = None,
     skip_validation: bool = False,
+    artifact_kind: str | None = None,
+    artifact_revision: str | None = None,
+    pack_root: str | None = None,
+    pack_complete: bool | None = None,
 ) -> dict[str, Any]:
     """
     Record a human editorial decision.
 
-    approve → phase-scoped promote_staged (FDR-001); never publish (FDR-003).
+    Weekly approve → phase-scoped promote_staged (FDR-001); never publish (FDR-003).
+    Campaign-pack approve → audit + revision bind only; no week promote; never publish.
     reject / request_changes → audit only; no promote.
     """
     cid = normalize_content_id(content_id)
@@ -333,30 +366,47 @@ def apply_decision(
             "AI/automation identities cannot approve or decide."
         )
 
+    pack_flow = is_campaign_pack_id(cid) or artifact_kind == "campaign_pack"
     arts = dict(artifacts or {})
-    staging = staging_root or resolve_staging_root(cid)
-    ph = normalize_phase(phase or suggest_phase(arts, staging))
+    staging = None if pack_flow else (staging_root or resolve_staging_root(cid))
+    ph = normalize_phase(
+        phase or ("pack" if pack_flow else suggest_phase(arts, staging))
+    )
+    if pack_flow and ph != "pack":
+        raise ValueError("Campaign pack decisions must use phase='pack'")
+
+    revision = (artifact_revision or "").strip() or None
 
     # Invalid / duplicate transitions
     if decision == DECISION_APPROVE:
-        prior = successful_approve_for_phase(cid, ph)
+        prior = successful_approve_for_phase(
+            cid, ph, artifact_revision=revision if pack_flow else None
+        )
         if prior is not None:
             raise LookupError(
                 f"Duplicate approval: {cid} phase {ph} already approved "
                 f"(decision_id={prior.get('decision_id')})"
             )
-        if not staging:
-            raise FileNotFoundError(
-                f"No staging bundle found for {cid}; approve requires phase-scoped promote"
-            )
-        staging_path = REPO_ROOT / staging
-        missing = [n for n in PHASE_FILES[ph] if not (staging_path / n).is_file()]
-        if missing:
-            raise FileNotFoundError(
-                f"Staging incomplete for phase {ph}: missing {missing}"
-            )
-
-    # Invalid: reject/request-changes with empty decision already handled; allow supersede.
+        if pack_flow:
+            if pack_complete is False:
+                raise FileNotFoundError(
+                    f"Campaign pack incomplete for {cid}; cannot approve"
+                )
+            if not revision:
+                raise FileNotFoundError(
+                    f"Campaign pack revision missing for {cid}; cannot approve"
+                )
+        else:
+            if not staging:
+                raise FileNotFoundError(
+                    f"No staging bundle found for {cid}; approve requires phase-scoped promote"
+                )
+            staging_path = REPO_ROOT / staging
+            missing = [n for n in PHASE_FILES[ph] if not (staging_path / n).is_file()]
+            if missing:
+                raise FileNotFoundError(
+                    f"Staging incomplete for phase {ph}: missing {missing}"
+                )
 
     promotion_meta: dict[str, Any] = {
         "attempted": False,
@@ -366,7 +416,11 @@ def apply_decision(
         "publishes": False,  # FDR-003 explicit
     }
 
-    if decision == DECISION_APPROVE:
+    if decision == DECISION_APPROVE and pack_flow:
+        # Pack review binds to revision only — never week promote / never publish.
+        promotion_meta["ok"] = True
+        promotion_meta["pack_review_only"] = True
+    elif decision == DECISION_APPROVE:
         fn = promote_fn or promote_staged_bundle
         promotion_meta["attempted"] = True
         rc = fn(
@@ -387,12 +441,14 @@ def apply_decision(
         "utc_timestamp": utc_now_iso(),
         "content_id": cid,
         "phase": ph,
-        "bundle": staging or f"input/{cid}",
+        "bundle": (pack_root or staging or f"input/{cid}"),
         "decision": decision,
         "approver": approver.strip(),
         "notes": notes or "",
         "promotion": promotion_meta,
         "authorizes_publish": False,  # FDR-003
+        "artifact_kind": "campaign_pack" if pack_flow else "weekly_content",
+        "artifact_revision": revision,
     }
     append_decision(record)
 
@@ -417,12 +473,23 @@ def build_item_view(
     artifacts: dict[str, Any],
     readiness: dict[str, Any] | None = None,
     tracker: dict[str, Any] | None = None,
+    artifact_kind: str | None = None,
+    artifact_revision: str | None = None,
+    pack_root: str | None = None,
+    pack_complete: bool | None = None,
 ) -> dict[str, Any]:
     cid = normalize_content_id(content_id)
-    staging = resolve_staging_root(cid)
-    phase = suggest_phase(artifacts, staging)
+    pack_flow = is_campaign_pack_id(cid) or artifact_kind == "campaign_pack"
+    staging = None if pack_flow else resolve_staging_root(cid)
+    phase = "pack" if pack_flow else suggest_phase(artifacts, staging)
+    revision = (artifact_revision or "").strip() or None
     last = latest_decision(cid)  # latest across phases for display
     last_for_phase = latest_decision(cid, phase=phase) or last
+    # Invalidate stale pack approvals when the revision changed.
+    if pack_flow and last_for_phase and last_for_phase.get("decision") == DECISION_APPROVE:
+        prior_rev = str(last_for_phase.get("artifact_revision") or "")
+        if revision and prior_rev and prior_rev != revision:
+            last_for_phase = None
     readiness = readiness or {}
     state = derive_editorial_state(
         artifacts=artifacts,
@@ -432,25 +499,41 @@ def build_item_view(
         phase=phase,
     )
     history = load_decisions_for(cid)
+    active_approve = successful_approve_for_phase(
+        cid, phase, artifact_revision=revision if pack_flow else None
+    )
+    if pack_flow:
+        can_approve = (
+            state != STATE_APPROVED
+            and bool(pack_complete)
+            and bool(revision)
+            and active_approve is None
+        )
+        bundle = pack_root or f"output/marketing/{cid}"
+    else:
+        can_approve = (
+            state != STATE_APPROVED
+            and bool(staging)
+            and active_approve is None
+        )
+        bundle = staging or f"input/{cid}"
     return {
         "content_id": cid,
         "title": title or "",
         "editorial_state": state,
         "phase": phase,
-        "bundle": staging or f"input/{cid}",
+        "bundle": bundle,
         "staging_root": staging,
-        "staging_available": bool(staging),
-        "can_approve": (
-            state != STATE_APPROVED
-            and bool(staging)
-            and successful_approve_for_phase(cid, phase) is None
-        ),
+        "staging_available": bool(staging) if not pack_flow else False,
+        "can_approve": can_approve,
         "authorizes_publish": False,
         "artifacts": artifacts,
         "tracker": tracker or {},
         "readiness": readiness,
         "latest_decision": last_for_phase,
         "audit": history,
+        "artifact_kind": "campaign_pack" if pack_flow else "weekly_content",
+        "artifact_revision": revision,
         "content_studio_path": f"/content-studio/{cid}",
         "readiness_path": f"/api/v1/editorial/readiness/{cid}",
     }

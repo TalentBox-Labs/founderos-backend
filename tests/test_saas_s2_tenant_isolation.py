@@ -39,6 +39,7 @@ from revenue_os.services.qualified_demand_service import (
 from revenue_os.services.tenant_bootstrap import bootstrap_organization_for_users
 from revenue_os.services.tenant_context import TenantContext
 from revenue_os.services.tenant_resolution import ORGANIZATION_COOKIE
+from tests.conftest import set_test_organization_cookie
 from runner_api import app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -255,7 +256,7 @@ def _login(
     )
     assert r.status_code == 200, r.text
     if org_id is not None:
-        client.cookies.set(ORGANIZATION_COOKIE, org_id)
+        set_test_organization_cookie(client, org_id)
 
 
 def test_organization_bootstrap_creates_membership(
@@ -291,8 +292,16 @@ def test_tenant_context_requires_membership(
     monkeypatch.setenv("FOUNDER_OS_OPERATOR_NAME", _OPERATOR)
     ids = _seed_two_orgs(tenant_db)
     _login(client, email="member-a@example.com", password="pass-a", org_id=ids["org_b"])
+    org_cookies = [
+        c
+        for c in getattr(client.cookies, "jar", [])
+        if getattr(c, "name", None) == ORGANIZATION_COOKIE
+    ]
+    assert len(org_cookies) == 1, org_cookies
+    assert org_cookies[0].value == ids["org_b"]
     r = client.get("/api/v1/tenant/me")
     assert r.status_code == 403
+    assert r.json().get("detail") == "Not a member of organization"
 
 
 def test_tenant_me_returns_context(
